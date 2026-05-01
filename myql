@@ -1,0 +1,145 @@
+-- ============================================
+-- 1. CREATE DATABASE
+-- ============================================
+CREATE DATABASE IF NOT EXISTS teacher_tracker;
+USE teacher_tracker;
+
+-- ============================================
+-- 2. CREATE TEACHERS TABLE (UNIQUE TEACHERS)
+-- ============================================
+CREATE TABLE teachers (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(100) NOT NULL UNIQUE,
+    phone VARCHAR(20),
+    email VARCHAR(100),
+    join_date DATE,
+    status ENUM('active', 'inactive') DEFAULT 'active',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+-- ============================================
+-- 3. CREATE CLASSES TABLE (ONE ROW PER CLASS)
+-- ============================================
+CREATE TABLE classes (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    class_name VARCHAR(100) NOT NULL,
+    age_group VARCHAR(20) NOT NULL,
+    teacher_id INT NOT NULL,
+    academic_year YEAR,
+    room_number VARCHAR(20),
+    capacity INT DEFAULT 20,
+    FOREIGN KEY (teacher_id) REFERENCES teachers(id) ON DELETE CASCADE,
+    UNIQUE KEY unique_class (class_name, academic_year)
+);
+
+-- ============================================
+-- 4. CREATE HANDOVERS TABLE
+-- ============================================
+CREATE TABLE handovers (
+    id INT AUTO_INCREMENT PRIMARY KEY,
+    class_id INT NOT NULL,
+    handover_date DATE NOT NULL,
+    data_type ENUM('attendance', 'height_weight', 'home_visit', 'both') NOT NULL,
+    notes TEXT,
+    marked_by VARCHAR(100) DEFAULT 'Admin',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (class_id) REFERENCES classes(id) ON DELETE CASCADE,
+    INDEX idx_date (handover_date)
+);
+
+-- ============================================
+-- 5. INSERT YOUR TEACHERS (EACH TEACHER ONCE)
+-- ============================================
+INSERT INTO teachers (name) VALUES
+('Kavitha Sivakumar'),
+('Sarmila Thevarasa'),        -- Only ONCE!
+('Sivakumar Isaimathi'),
+('Sasikaran sutharsiny'),
+('Kajeetharuban Kajany'),
+('Akilan Joginy'),
+('Jekankrishtilan kamalasutharshiny'),
+('Jayakumaran Jeyakodi');
+
+-- ============================================
+-- 6. INSERT YOUR CLASSES (9 CLASSES TOTAL)
+-- ============================================
+INSERT INTO classes (class_name, age_group, teacher_id) VALUES
+('Baloons', '0-2', 1),               -- Kavitha
+('Butterfly 1', '6-8', 2),            -- Sarmila (first class)
+('cocjo', '6-8', 3),                  -- Sivakumar
+('FLOWERS', '0-2', 4),                -- Sasikaran
+('Kids Zone 1', '3-5', 5),            -- Kajeetharuban
+('piccasho', '3-5', 6),               -- Akilan
+('Rainbow 1', '6-8', 2),              -- Sarmila (second class - same teacher_id!)
+('Sky 1', '3-5', 7),                  -- Jekankrishtilan
+('Zion 1', '9-11', 8);                -- Jayakumaran
+
+-- ============================================
+-- 7. VIEWS FOR REPORTING
+-- ============================================
+
+-- View: All classes with teacher names
+CREATE OR REPLACE VIEW vw_class_list AS
+SELECT 
+    c.id,
+    c.class_name,
+    c.age_group,
+    t.name AS teacher_name,
+    CONCAT(c.class_name, ' [', c.age_group, ']') AS folder_name
+FROM classes c
+JOIN teachers t ON c.teacher_id = t.id
+ORDER BY t.name, c.class_name;
+
+-- View: Teachers with their classes
+CREATE OR REPLACE VIEW vw_teacher_classes AS
+SELECT 
+    t.id,
+    t.name AS teacher_name,
+    COUNT(c.id) AS total_classes,
+    GROUP_CONCAT(c.class_name ORDER BY c.class_name SEPARATOR ', ') AS classes_taught,
+    GROUP_CONCAT(c.age_group ORDER BY c.class_name SEPARATOR ', ') AS age_groups
+FROM teachers t
+LEFT JOIN classes c ON t.id = c.teacher_id
+GROUP BY t.id, t.name;
+
+-- View: Monthly handover summary
+CREATE OR REPLACE VIEW vw_monthly_handovers AS
+SELECT 
+    DATE_FORMAT(h.handover_date, '%Y-%m') AS month,
+    t.name AS teacher_name,
+    c.class_name,
+    c.age_group,
+    COUNT(CASE WHEN h.data_type = 'attendance' THEN 1 END) AS attendance_count,
+    COUNT(CASE WHEN h.data_type = 'height_weight' THEN 1 END) AS hw_count,
+    COUNT(CASE WHEN h.data_type = 'home_visit' THEN 1 END) AS home_visit_count,
+    COUNT(CASE WHEN h.data_type = 'both' THEN 1 END) AS both_count,
+    COUNT(*) AS total_handovers
+FROM handovers h
+JOIN classes c ON h.class_id = c.id
+JOIN teachers t ON c.teacher_id = t.id
+GROUP BY month, teacher_name, class_name;
+
+-- ============================================
+-- 8. TEST QUERIES
+-- ============================================
+
+-- See all classes (9 rows)
+SELECT '--- ALL CLASSES (9 TOTAL) ---';
+SELECT * FROM vw_class_list;
+
+-- See Sarmila's classes (2 rows for same teacher)
+SELECT '--- SARMILA\'S CLASSES ---';
+SELECT * FROM vw_class_list WHERE teacher_name = 'Sarmila Thevarasa';
+
+-- See teacher summary (8 teachers, Sarmila shows once with 2 classes)
+SELECT '--- TEACHER SUMMARY ---';
+SELECT 
+    teacher_name,
+    total_classes,
+    classes_taught
+FROM vw_teacher_classes
+ORDER BY total_classes DESC;
+
+-- See teachers with multiple classes
+SELECT '--- TEACHERS WITH MULTIPLE CLASSES ---';
+SELECT * FROM vw_teacher_classes WHERE total_classes > 1;
